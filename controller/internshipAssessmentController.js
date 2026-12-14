@@ -796,6 +796,7 @@ exports.getTodayAssessments = async (req, res) => {
 // };
 
 
+
 exports.startAssessment = async (req, res) => {
   const { assessment_id } = req.params;
   const studentId = req.user?.student_id;
@@ -817,6 +818,8 @@ exports.startAssessment = async (req, res) => {
       });
     }
 
+    const assessmentId = Number(assessment_id);
+
     const assessmentResult = await pool.query(
       `SELECT
          a.assessment_id,
@@ -834,7 +837,7 @@ exports.startAssessment = async (req, res) => {
         AND s.preferred_role = a.preferred_role
        WHERE a.assessment_id = $1
          AND a.status = 'PUBLISHED'`,
-      [Number(assessment_id), studentId]
+      [assessmentId, studentId]
     );
 
     if (assessmentResult.rowCount === 0) {
@@ -869,6 +872,42 @@ exports.startAssessment = async (req, res) => {
       });
     }
 
+    const sectionResult = await pool.query(
+      `SELECT
+         section_id,
+         section_name,
+         section_type,
+         question_count,
+         display_order
+       FROM tbl_internship_assessment_sections
+       WHERE assessment_id = $1
+         AND section_type = 'TECHNICAL'
+       ORDER BY display_order`,
+      [assessmentId]
+    );
+
+    if (sectionResult.rowCount === 0) {
+      return res.status(400).json({
+        success: false,
+        statusCode: 400,
+        message: "Technical assessment section not found",
+      });
+    }
+
+    const sections = [
+      {
+        section_name: "Aptitude",
+        section_type: "APTITUDE",
+        question_count: 15,
+      },
+      ...sectionResult.rows.map((section) => ({
+        section_id: section.section_id,
+        section_name: section.section_name,
+        section_type: section.section_type,
+        question_count: Number(section.question_count),
+      })),
+    ];
+
     const attemptResult = await pool.query(
       `SELECT
          attempt_id,
@@ -879,7 +918,7 @@ exports.startAssessment = async (req, res) => {
        FROM tbl_internship_assessment_attempts
        WHERE student_id = $1
          AND assessment_id = $2`,
-      [studentId, Number(assessment_id)]
+      [studentId, assessmentId]
     );
 
     if (attemptResult.rowCount > 0) {
@@ -900,6 +939,7 @@ exports.startAssessment = async (req, res) => {
         data: {
           attempt,
           assessment,
+          sections,
         },
       });
     }
@@ -924,23 +964,27 @@ exports.startAssessment = async (req, res) => {
              AND s.section_type = 'TECHNICAL'
              AND q.is_active = TRUE
          )::INTEGER AS technical_available`,
-      [Number(assessment_id)]
+      [assessmentId]
     );
 
     const availableQuestions = questionCountResult.rows[0];
 
     if (
-      availableQuestions.aptitude_available < 15 ||
-      availableQuestions.technical_available < 30
+      Number(availableQuestions.aptitude_available) < 15 ||
+      Number(availableQuestions.technical_available) < 30
     ) {
       return res.status(400).json({
         success: false,
         statusCode: 400,
         message: "The assessment does not have enough active questions",
         data: {
-          aptitude_available: availableQuestions.aptitude_available,
+          aptitude_available: Number(
+            availableQuestions.aptitude_available
+          ),
           aptitude_required: 15,
-          technical_available: availableQuestions.technical_available,
+          technical_available: Number(
+            availableQuestions.technical_available
+          ),
           technical_required: 30,
         },
       });
@@ -960,7 +1004,7 @@ exports.startAssessment = async (req, res) => {
          assessment_id,
          status,
          started_at`,
-      [studentId, Number(assessment_id)]
+      [studentId, assessmentId]
     );
 
     return res.status(201).json({
@@ -970,6 +1014,7 @@ exports.startAssessment = async (req, res) => {
       data: {
         attempt: result.rows[0],
         assessment,
+        sections,
       },
     });
   } catch (error) {
@@ -1048,58 +1093,58 @@ exports.getAssessmentQuestions = async (req, res) => {
 
     const questionsResult = await pool.query(
       `WITH common_aptitude AS (
-        SELECT
-          q.question_id,
-          q.topic,
-          q.question_text,
-          q.option_a,
-          q.option_b,
-          q.option_c,
-          q.option_d,
-          q.difficulty,
-          s.section_id,
-          s.section_name,
-          s.section_type,
-          s.display_order
-        FROM tbl_internship_question_bank q
-        INNER JOIN tbl_internship_assessment_sections s
-          ON s.section_id = q.section_id
-        WHERE s.section_type = 'APTITUDE'
-          AND q.is_common = TRUE
-          AND q.is_active = TRUE
-        ORDER BY RANDOM()
-        LIMIT 15
-      ),
-      assessment_technical AS (
-        SELECT
-          q.question_id,
-          q.topic,
-          q.question_text,
-          q.option_a,
-          q.option_b,
-          q.option_c,
-          q.option_d,
-          q.difficulty,
-          s.section_id,
-          s.section_name,
-          s.section_type,
-          s.display_order
-        FROM tbl_internship_question_bank q
-        INNER JOIN tbl_internship_assessment_sections s
-          ON s.section_id = q.section_id
-        WHERE s.assessment_id = $1
-          AND s.section_type = 'TECHNICAL'
-          AND q.is_active = TRUE
-        ORDER BY RANDOM()
-        LIMIT 30
-      )
-      SELECT *
-      FROM (
-        SELECT * FROM common_aptitude
-        UNION ALL
-        SELECT * FROM assessment_technical
-      ) AS combined_questions
-      ORDER BY display_order, section_type, RANDOM()`,
+         SELECT
+           q.question_id,
+           q.topic,
+           q.question_text,
+           q.option_a,
+           q.option_b,
+           q.option_c,
+           q.option_d,
+           q.difficulty,
+           s.section_id,
+           s.section_name,
+           s.section_type,
+           s.display_order
+         FROM tbl_internship_question_bank q
+         INNER JOIN tbl_internship_assessment_sections s
+           ON s.section_id = q.section_id
+         WHERE s.section_type = 'APTITUDE'
+           AND q.is_common = TRUE
+           AND q.is_active = TRUE
+         ORDER BY RANDOM()
+         LIMIT 15
+       ),
+       assessment_technical AS (
+         SELECT
+           q.question_id,
+           q.topic,
+           q.question_text,
+           q.option_a,
+           q.option_b,
+           q.option_c,
+           q.option_d,
+           q.difficulty,
+           s.section_id,
+           s.section_name,
+           s.section_type,
+           s.display_order
+         FROM tbl_internship_question_bank q
+         INNER JOIN tbl_internship_assessment_sections s
+           ON s.section_id = q.section_id
+         WHERE s.assessment_id = $1
+           AND s.section_type = 'TECHNICAL'
+           AND q.is_active = TRUE
+         ORDER BY RANDOM()
+         LIMIT 30
+       )
+       SELECT *
+       FROM (
+         SELECT * FROM common_aptitude
+         UNION ALL
+         SELECT * FROM assessment_technical
+       ) AS combined_questions
+       ORDER BY display_order, section_type, RANDOM()`,
       [assessmentId]
     );
 
@@ -1128,6 +1173,9 @@ exports.getAssessmentQuestions = async (req, res) => {
       });
     }
 
+    const technicalSectionName =
+      technicalQuestions[0].section_name || "Technical";
+
     return res.status(200).json({
       success: true,
       statusCode: 200,
@@ -1154,7 +1202,7 @@ exports.getAssessmentQuestions = async (req, res) => {
             questions: aptitudeQuestions,
           },
           {
-            section_name: "Technical",
+            section_name: technicalSectionName,
             section_type: "TECHNICAL",
             question_count: technicalQuestions.length,
             questions: technicalQuestions,
