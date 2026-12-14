@@ -440,7 +440,8 @@ exports.getTodayAssessments = async (req, res) => {
          specialization,
          college_id,
          current_year,
-         graduation_year
+         graduation_year,
+         preferred_role
        FROM tbl_internship_students
        WHERE student_id = $1`,
       [studentId]
@@ -451,6 +452,16 @@ exports.getTodayAssessments = async (req, res) => {
         success: false,
         statusCode: 404,
         message: "Student not found",
+      });
+    }
+
+    const preferredRole = studentResult.rows[0].preferred_role;
+
+    if (!preferredRole) {
+      return res.status(400).json({
+        success: false,
+        statusCode: 400,
+        message: "Student preferred role is not assigned",
       });
     }
 
@@ -499,6 +510,7 @@ exports.getTodayAssessments = async (req, res) => {
         ON attempt.assessment_id = a.assessment_id
        AND attempt.student_id = $1
       WHERE a.status = 'PUBLISHED'
+        AND a.preferred_role = $2
         AND a.starts_at::date <= CURRENT_DATE
         AND a.ends_at::date >= CURRENT_DATE
       ORDER BY a.starts_at ASC
@@ -546,15 +558,16 @@ exports.getTodayAssessments = async (req, res) => {
       FROM tbl_internship_assessments a
       INNER JOIN tbl_internship_assessment_attempts attempt
         ON attempt.assessment_id = a.assessment_id
-      AND attempt.student_id = $1
+       AND attempt.student_id = $1
       WHERE a.status = 'PUBLISHED'
+        AND a.preferred_role = $2
         AND a.ends_at::date < CURRENT_DATE
       ORDER BY a.starts_at DESC
     `;
 
     const [assessmentResult, previousExamResult] = await Promise.all([
-      pool.query(assessmentQuery, [studentId]),
-      pool.query(previousExamQuery, [studentId]),
+      pool.query(assessmentQuery, [studentId, preferredRole]),
+      pool.query(previousExamQuery, [studentId, preferredRole]),
     ]);
 
     return res.status(200).json({
@@ -782,6 +795,7 @@ exports.getTodayAssessments = async (req, res) => {
 //   }
 // };
 
+
 exports.startAssessment = async (req, res) => {
   const { assessment_id } = req.params;
   const studentId = req.user?.student_id;
@@ -795,7 +809,7 @@ exports.startAssessment = async (req, res) => {
       });
     }
 
-    if (!Number.isInteger(studentId) || studentId <= 0) {
+    if (!Number.isSafeInteger(studentId) || studentId <= 0) {
       return res.status(401).json({
         success: false,
         statusCode: 401,
@@ -805,31 +819,38 @@ exports.startAssessment = async (req, res) => {
 
     const assessmentResult = await pool.query(
       `SELECT
-         assessment_id,
-         title,
-         total_questions,
-         total_duration_minutes,
-         total_marks,
-         starts_at,
-         ends_at,
+         a.assessment_id,
+         a.title,
+         a.preferred_role,
+         a.total_questions,
+         a.total_duration_minutes,
+         a.total_marks,
+         a.starts_at,
+         a.ends_at,
          CURRENT_TIMESTAMP AS current_time
-       FROM tbl_internship_assessments
-       WHERE assessment_id = $1
-         AND status = 'PUBLISHED'`,
-      [Number(assessment_id)]
+       FROM tbl_internship_assessments a
+       INNER JOIN tbl_internship_students s
+         ON s.student_id = $2
+        AND s.preferred_role = a.preferred_role
+       WHERE a.assessment_id = $1
+         AND a.status = 'PUBLISHED'`,
+      [Number(assessment_id), studentId]
     );
 
     if (assessmentResult.rowCount === 0) {
       return res.status(404).json({
         success: false,
         statusCode: 404,
-        message: "Published assessment not found",
+        message: "Published assessment not found for your preferred role",
       });
     }
 
     const assessment = assessmentResult.rows[0];
 
-    if (new Date(assessment.current_time) < new Date(assessment.starts_at)) {
+    if (
+      assessment.starts_at &&
+      new Date(assessment.current_time) < new Date(assessment.starts_at)
+    ) {
       return res.status(403).json({
         success: false,
         statusCode: 403,
@@ -837,7 +858,10 @@ exports.startAssessment = async (req, res) => {
       });
     }
 
-    if (new Date(assessment.current_time) >= new Date(assessment.ends_at)) {
+    if (
+      assessment.ends_at &&
+      new Date(assessment.current_time) >= new Date(assessment.ends_at)
+    ) {
       return res.status(403).json({
         success: false,
         statusCode: 403,
@@ -875,46 +899,48 @@ exports.startAssessment = async (req, res) => {
         message: "Assessment resumed successfully",
         data: {
           attempt,
-          assessment
+          assessment,
         },
       });
     }
 
     const questionCountResult = await pool.query(
       `SELECT
-         s.section_type,
-         COUNT(q.question_id)::INTEGER AS available_questions
-       FROM tbl_internship_assessment_sections s
-       LEFT JOIN tbl_internship_question_bank q
-         ON q.section_id = s.section_id
-        AND q.is_active = TRUE
-       WHERE s.assessment_id = $1
-         AND s.section_type IN ('APTITUDE', 'TECHNICAL')
-       GROUP BY s.section_type`,
+         (
+           SELECT COUNT(q.question_id)
+           FROM tbl_internship_question_bank q
+           INNER JOIN tbl_internship_assessment_sections s
+             ON s.section_id = q.section_id
+           WHERE s.section_type = 'APTITUDE'
+             AND q.is_common = TRUE
+             AND q.is_active = TRUE
+         )::INTEGER AS aptitude_available,
+         (
+           SELECT COUNT(q.question_id)
+           FROM tbl_internship_question_bank q
+           INNER JOIN tbl_internship_assessment_sections s
+             ON s.section_id = q.section_id
+           WHERE s.assessment_id = $1
+             AND s.section_type = 'TECHNICAL'
+             AND q.is_active = TRUE
+         )::INTEGER AS technical_available`,
       [Number(assessment_id)]
     );
 
-    const availableQuestions = {
-      APTITUDE: 0,
-      TECHNICAL: 0,
-    };
-
-    questionCountResult.rows.forEach((row) => {
-      availableQuestions[row.section_type] = row.available_questions;
-    });
+    const availableQuestions = questionCountResult.rows[0];
 
     if (
-      availableQuestions.APTITUDE < 15 ||
-      availableQuestions.TECHNICAL < 30
+      availableQuestions.aptitude_available < 15 ||
+      availableQuestions.technical_available < 30
     ) {
       return res.status(400).json({
         success: false,
         statusCode: 400,
         message: "The assessment does not have enough active questions",
         data: {
-          aptitude_available: availableQuestions.APTITUDE,
+          aptitude_available: availableQuestions.aptitude_available,
           aptitude_required: 15,
-          technical_available: availableQuestions.TECHNICAL,
+          technical_available: availableQuestions.technical_available,
           technical_required: 30,
         },
       });
@@ -943,7 +969,7 @@ exports.startAssessment = async (req, res) => {
       message: "Assessment started successfully",
       data: {
         attempt: result.rows[0],
-        assessment
+        assessment,
       },
     });
   } catch (error) {
@@ -970,7 +996,7 @@ exports.getAssessmentQuestions = async (req, res) => {
       });
     }
 
-    if (!Number.isInteger(studentId) || studentId <= 0) {
+    if (!Number.isSafeInteger(studentId) || studentId <= 0) {
       return res.status(401).json({
         success: false,
         statusCode: 401,
@@ -978,31 +1004,36 @@ exports.getAssessmentQuestions = async (req, res) => {
       });
     }
 
+    const assessmentId = Number(assessment_id);
+
     const attemptResult = await pool.query(
       `SELECT
-        att.attempt_id,
-        att.student_id,
-        st.email,
-        st.full_name,
-        att.assessment_id,
-        att.status,
-        att.started_at,
-        a.title,
-        a.total_questions,
-        a.total_duration_minutes,
-        a.total_marks,
-        a.starts_at,
-        a.ends_at
-      FROM tbl_internship_assessment_attempts att
-      INNER JOIN tbl_internship_assessments a
-        ON a.assessment_id = att.assessment_id
-      INNER JOIN tbl_internship_students st
-        ON st.student_id = att.student_id
-      WHERE att.student_id = $1
-        AND att.assessment_id = $2
-        AND att.status = 'IN_PROGRESS'
-        AND a.status = 'PUBLISHED'`,
-      [studentId, Number(assessment_id)]
+         att.attempt_id,
+         att.student_id,
+         st.email,
+         st.full_name,
+         st.preferred_role,
+         att.assessment_id,
+         att.status,
+         att.started_at,
+         a.title,
+         a.preferred_role AS assessment_role,
+         a.total_questions,
+         a.total_duration_minutes,
+         a.total_marks,
+         a.starts_at,
+         a.ends_at
+       FROM tbl_internship_assessment_attempts att
+       INNER JOIN tbl_internship_assessments a
+         ON a.assessment_id = att.assessment_id
+       INNER JOIN tbl_internship_students st
+         ON st.student_id = att.student_id
+       WHERE att.student_id = $1
+         AND att.assessment_id = $2
+         AND att.status = 'IN_PROGRESS'
+         AND a.status = 'PUBLISHED'
+         AND a.preferred_role = st.preferred_role`,
+      [studentId, assessmentId]
     );
 
     if (attemptResult.rowCount === 0) {
@@ -1016,42 +1047,60 @@ exports.getAssessmentQuestions = async (req, res) => {
     const attempt = attemptResult.rows[0];
 
     const questionsResult = await pool.query(
-      `SELECT
-         s.section_id,
-         s.section_name,
-         s.section_type,
-         q.question_id,
-         q.topic,
-         q.question_text,
-         q.option_a,
-         q.option_b,
-         q.option_c,
-         q.option_d,
-         q.difficulty
-       FROM tbl_internship_assessment_sections s
-       CROSS JOIN LATERAL (
-         SELECT
-           question_id,
-           topic,
-           question_text,
-           option_a,
-           option_b,
-           option_c,
-           option_d,
-           difficulty
-         FROM tbl_internship_question_bank
-         WHERE section_id = s.section_id
-           AND is_active = TRUE
-         ORDER BY RANDOM()
-         LIMIT CASE
-           WHEN s.section_type = 'APTITUDE' THEN 15
-           WHEN s.section_type = 'TECHNICAL' THEN 30
-         END
-       ) q
-       WHERE s.assessment_id = $1
-         AND s.section_type IN ('APTITUDE', 'TECHNICAL')
-       ORDER BY s.display_order, RANDOM()`,
-      [Number(assessment_id)]
+      `WITH common_aptitude AS (
+        SELECT
+          q.question_id,
+          q.topic,
+          q.question_text,
+          q.option_a,
+          q.option_b,
+          q.option_c,
+          q.option_d,
+          q.difficulty,
+          s.section_id,
+          s.section_name,
+          s.section_type,
+          s.display_order
+        FROM tbl_internship_question_bank q
+        INNER JOIN tbl_internship_assessment_sections s
+          ON s.section_id = q.section_id
+        WHERE s.section_type = 'APTITUDE'
+          AND q.is_common = TRUE
+          AND q.is_active = TRUE
+        ORDER BY RANDOM()
+        LIMIT 15
+      ),
+      assessment_technical AS (
+        SELECT
+          q.question_id,
+          q.topic,
+          q.question_text,
+          q.option_a,
+          q.option_b,
+          q.option_c,
+          q.option_d,
+          q.difficulty,
+          s.section_id,
+          s.section_name,
+          s.section_type,
+          s.display_order
+        FROM tbl_internship_question_bank q
+        INNER JOIN tbl_internship_assessment_sections s
+          ON s.section_id = q.section_id
+        WHERE s.assessment_id = $1
+          AND s.section_type = 'TECHNICAL'
+          AND q.is_active = TRUE
+        ORDER BY RANDOM()
+        LIMIT 30
+      )
+      SELECT *
+      FROM (
+        SELECT * FROM common_aptitude
+        UNION ALL
+        SELECT * FROM assessment_technical
+      ) AS combined_questions
+      ORDER BY display_order, section_type, RANDOM()`,
+      [assessmentId]
     );
 
     const aptitudeQuestions = questionsResult.rows.filter(
@@ -1089,6 +1138,7 @@ exports.getAssessmentQuestions = async (req, res) => {
           student_id: attempt.student_id,
           full_name: attempt.full_name,
           email: attempt.email,
+          preferred_role: attempt.preferred_role,
           title: attempt.title,
           total_questions: attempt.total_questions,
           total_duration_minutes: attempt.total_duration_minutes,
@@ -1201,16 +1251,20 @@ exports.submitAssessmentAnswers = async (req, res) => {
 
       const assessmentResult = await client.query(
         `SELECT
-           assessment_id,
-           total_questions,
-           total_marks,
-           qualification_percentage,
-           aptitude_qualification_percentage,
-           technical_qualification_percentage
-         FROM tbl_internship_assessments
-         WHERE assessment_id = $1
-         FOR SHARE`,
-        [assessmentId]
+           a.assessment_id,
+           a.total_questions,
+           a.total_marks,
+           a.qualification_percentage,
+           a.aptitude_qualification_percentage,
+           a.technical_qualification_percentage,
+           a.preferred_role
+         FROM tbl_internship_assessments a
+         INNER JOIN tbl_internship_students st
+           ON st.student_id = $2
+          AND st.preferred_role = a.preferred_role
+         WHERE a.assessment_id = $1
+         FOR SHARE OF a`,
+        [assessmentId, studentId]
       );
 
       if (assessmentResult.rowCount === 0) {
@@ -1219,7 +1273,7 @@ exports.submitAssessmentAnswers = async (req, res) => {
         return res.status(404).json({
           success: false,
           statusCode: 404,
-          message: `Assessment with ID ${assessmentId} not found`,
+          message: "Assessment not found for your preferred role",
         });
       }
 
@@ -1228,7 +1282,10 @@ exports.submitAssessmentAnswers = async (req, res) => {
       const maximumMarks = Number(assessment.total_marks);
 
       const attemptResult = await client.query(
-        `SELECT attempt_id, status, started_at
+        `SELECT
+           attempt_id,
+           status,
+           started_at
          FROM tbl_internship_assessment_attempts
          WHERE student_id = $1
            AND assessment_id = $2
@@ -1384,12 +1441,16 @@ exports.submitAssessmentAnswers = async (req, res) => {
 
       for (const answer of answers) {
         const question = questionMap.get(answer.question_id);
+
         sectionAnswerCounts[question.section_id] =
           (sectionAnswerCounts[question.section_id] || 0) + 1;
       }
 
       for (const [sectionId, count] of Object.entries(sectionAnswerCounts)) {
-        if (!sections[sectionId] || count > sections[sectionId].total_questions) {
+        if (
+          !sections[sectionId] ||
+          count > sections[sectionId].total_questions
+        ) {
           await client.query("ROLLBACK");
 
           return res.status(400).json({
@@ -1407,6 +1468,7 @@ exports.submitAssessmentAnswers = async (req, res) => {
 
       const answerRecords = answers.map((answer) => {
         const question = questionMap.get(answer.question_id);
+
         const isCorrect =
           answer.selected_option === question.correct_option;
 
@@ -1545,20 +1607,20 @@ exports.submitAssessmentAnswers = async (req, res) => {
 
       await client.query(
         `UPDATE tbl_internship_assessment_attempts
-        SET status = 'SUBMITTED',
-            submitted_at = CURRENT_TIMESTAMP,
-            total_marks = $1,
-            correct_answers = $2,
-            incorrect_answers = $3,
-            answered_answers = $4,
-            unanswered_answers = $5,
-            time_spent_minutes = $6,
-            percentage = $7,
-            aptitude_score = $8,
-            technical_score = $9,
-            is_qualified = $10,
-            section_results = $11::jsonb
-        WHERE attempt_id = $12`,
+         SET status = 'SUBMITTED',
+             submitted_at = CURRENT_TIMESTAMP,
+             total_marks = $1,
+             correct_answers = $2,
+             incorrect_answers = $3,
+             answered_answers = $4,
+             unanswered_answers = $5,
+             time_spent_minutes = $6,
+             percentage = $7,
+             aptitude_score = $8,
+             technical_score = $9,
+             is_qualified = $10,
+             section_results = $11::jsonb
+         WHERE attempt_id = $12`,
         [
           Number(totalMarksObtained.toFixed(2)),
           correctCount,

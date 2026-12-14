@@ -466,6 +466,7 @@ exports.loginInternshipStudent = async (req, res) => {
          student_id,
          full_name,
          email,
+         preferred_role,
          phone,
          password_hash,
          college_name,

@@ -6,7 +6,7 @@ const { createAssessment, getAssessments, createAssessmentSection, getAssessment
 const { verifyToken } = require("../middleware/authMiddleware");
 const { allowRoles } = require("../middleware/roleMiddleware");
 
-//  internshipAssessmentRouter.use(verifyToken)
+internshipAssessmentRouter.use(verifyToken)
 
 internshipAssessmentRouter.post(
   "/",
