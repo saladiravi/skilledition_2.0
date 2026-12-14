@@ -3,11 +3,12 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const { sendforgotpasswordOtpMail } = require("../utils/mail");
 
-
 exports.registerInternshipStudent = async (req, res) => {
   const {
     full_name,
     email,
+    personal_email,
+    preferred_role,
     phone,
     password,
     college_id,
@@ -33,6 +34,10 @@ exports.registerInternshipStudent = async (req, res) => {
       !full_name.trim() ||
       typeof email !== "string" ||
       !email.trim() ||
+      typeof personal_email !== "string" ||
+      !personal_email.trim() ||
+      typeof preferred_role !== "string" ||
+      !preferred_role.trim() ||
       typeof phone !== "string" ||
       !phone.trim() ||
       typeof password !== "string" ||
@@ -76,6 +81,8 @@ exports.registerInternshipStudent = async (req, res) => {
 
     const cleanedName = full_name.trim();
     const cleanedEmail = email.trim().toLowerCase();
+    const cleanedPersonalEmail = personal_email.trim().toLowerCase();
+    const cleanedPreferredRole = preferred_role.trim().toUpperCase();
     const cleanedPhone = phone.trim().replace(/[\s()-]/g, "");
     const cleanedCollegeId = college_id.trim();
     const cleanedCollegeName = college_name.trim();
@@ -107,6 +114,17 @@ exports.registerInternshipStudent = async (req, res) => {
         success: false,
         statusCode: 400,
         message: "Valid email address is required",
+      });
+    }
+
+    if (
+      cleanedPersonalEmail.length > 255 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedPersonalEmail)
+    ) {
+      return res.status(400).json({
+        success: false,
+        statusCode: 400,
+        message: "Valid personal email address is required",
       });
     }
 
@@ -291,9 +309,11 @@ exports.registerInternshipStudent = async (req, res) => {
     const existingStudent = await pool.query(
       `SELECT student_id
        FROM tbl_internship_students
-       WHERE LOWER(email) = $1 OR phone = $2
+       WHERE LOWER(email) = $1
+          OR LOWER(personal_email) = $2
+          OR phone = $3
        LIMIT 1`,
-      [cleanedEmail, normalizedPhone]
+      [cleanedEmail, cleanedPersonalEmail, normalizedPhone]
     );
 
     if (existingStudent.rowCount > 0) {
@@ -310,6 +330,8 @@ exports.registerInternshipStudent = async (req, res) => {
       `INSERT INTO tbl_internship_students (
         full_name,
         email,
+        personal_email,
+        preferred_role,
         phone,
         password_hash,
         college_id,
@@ -330,12 +352,14 @@ exports.registerInternshipStudent = async (req, res) => {
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16, $17, $18, $19
+        $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
       )
       RETURNING
         student_id,
         full_name,
         email,
+        personal_email,
+        preferred_role,
         phone,
         college_id,
         college_name,
@@ -356,6 +380,8 @@ exports.registerInternshipStudent = async (req, res) => {
       [
         cleanedName,
         cleanedEmail,
+        cleanedPersonalEmail,
+        cleanedPreferredRole,
         normalizedPhone,
         passwordHash,
         cleanedCollegeId,

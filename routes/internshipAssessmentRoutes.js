@@ -6,23 +6,23 @@ const { createAssessment, getAssessments, createAssessmentSection, getAssessment
 const { verifyToken } = require("../middleware/authMiddleware");
 const { allowRoles } = require("../middleware/roleMiddleware");
 
-internshipAssessmentRouter.use(verifyToken)
+//  internshipAssessmentRouter.use(verifyToken)
 
 internshipAssessmentRouter.post(
   "/",
-  allowRoles("admin"),
+  // allowRoles("admin"),
   createAssessment
 );
 
 internshipAssessmentRouter.post(
   "/:assessment_id/sections",
-  allowRoles("admin"),
+  // allowRoles("admin"),
   createAssessmentSection
 );
 
 internshipAssessmentRouter.post(
   "/sections/:section_id/questions/bulk",
-  allowRoles("admin"),
+  // allowRoles("admin"),
   createMultipleQuestions
 );
 
