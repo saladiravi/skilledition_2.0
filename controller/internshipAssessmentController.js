@@ -1452,18 +1452,24 @@ exports.submitAssessmentAnswers = async (req, res) => {
       if (questionIds.length > 0) {
         questionsResult = await client.query(
           `SELECT
-             q.question_id,
-             q.correct_option,
-             s.section_id,
-             s.section_type,
-             s.marks_per_question,
-             s.negative_marks
-           FROM tbl_internship_question_bank q
-           JOIN tbl_internship_assessment_sections s
-             ON s.section_id = q.section_id
-           WHERE s.assessment_id = $1
-             AND q.question_id = ANY($2::int[])
-             AND q.is_active = TRUE`,
+          q.question_id,
+          q.correct_option,
+          s.section_id,
+          s.section_type,
+          s.marks_per_question,
+          s.negative_marks
+        FROM tbl_internship_question_bank q
+        JOIN tbl_internship_assessment_sections s
+          ON s.assessment_id = $1
+          AND (
+            s.section_id = q.section_id
+            OR (
+              s.section_type = 'APTITUDE'
+              AND q.is_common = TRUE
+            )
+          )
+        WHERE q.question_id = ANY($2::int[])
+          AND q.is_active = TRUE`,
           [assessmentId, questionIds]
         );
       }
@@ -1738,8 +1744,6 @@ exports.submitAssessmentAnswers = async (req, res) => {
     });
   }
 };
-
-
 
 exports.getStudentAssessmentResult = async (req, res) => {
   const { student_id, assessment_id } = req.params;
