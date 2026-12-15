@@ -20,6 +20,7 @@ const sanitizeInput = require('./middleware/sanitizeInput');
 const pool = require("./config/db");
 const internshipAssessmentRouter = require("./routes/internshipAssessmentRoutes");
 const internshipStudentRouter = require("./routes/internshipStudentRoutes");
+const admininterns=require("./routes/admininternsroutes");
 
 
 const app = express();
