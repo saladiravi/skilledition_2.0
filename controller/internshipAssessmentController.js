@@ -1387,6 +1387,7 @@ exports.submitAssessmentAnswers = async (req, res) => {
         `SELECT
            section_id,
            section_type,
+           section_name,
            question_count,
            marks_per_question,
            negative_marks
