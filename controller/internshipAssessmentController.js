@@ -1416,12 +1416,7 @@ exports.submitAssessmentAnswers = async (req, res) => {
         sections[section.section_id] = {
           section_id: Number(section.section_id),
           section_type: section.section_type,
-          section_name:
-            section.section_type === "APTITUDE"
-              ? "Aptitude Test"
-              : section.section_type === "TECHNICAL"
-                ? "Technical MCQ Test"
-                : section.section_type,
+          section_name: section.section_name,
           total_questions: sectionQuestionCount,
           attempted_questions: 0,
           answered_questions: 0,
