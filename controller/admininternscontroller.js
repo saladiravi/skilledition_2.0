@@ -47,13 +47,14 @@ exports.getDashboard = async (req, res, next) => {
 };
 
 
+
 exports.getCollegeStudents = async (req, res, next) => {
     try {
         const { college_name } = req.body;
 
         if (!college_name) {
             return res.status(400).json({
-                statusCode:400,
+                statusCode: 400,
                 success: false,
                 message: "College name is required"
             });
@@ -61,51 +62,74 @@ exports.getCollegeStudents = async (req, res, next) => {
 
         const query = `
             SELECT
+                ROW_NUMBER() OVER (ORDER BY s.full_name ASC) AS sno,
+
+                -- Student details
                 s.student_id,
                 s.full_name,
+                s.personal_email,
                 s.email,
                 s.phone,
                 s.college_name,
+
+                -- college_id is used as registration_number
+                s.college_id AS registration_number,
+
+                s.specialization,
+                s.preferred_role,
                 s.current_year,
                 s.graduation_year,
-                s.specialization,
-                s.created_at,
+                s.native_place,
+                s.father_name,
+                s.address,
+                s.father_phone,
+                s.father_occupation,
+                s.family_annual_income,
+                s.siblings_count,
+                s.post_btech_plan,
+                s.higher_studies_destination,
+                s.preferred_countries,
 
-                COUNT(a.attempt_id) AS total_attempts,
+                -- Latest exam attempt
+                a.attempt_id,
+                a.assessment_id,
+                a.status AS exam_status,
+                a.total_marks,
+                a.correct_answers,
+                a.incorrect_answers,
+                a.unanswered_answers,
+                a.answered_answers,
 
-                COALESCE(
-                    JSONB_AGG(
-                        JSONB_BUILD_OBJECT(
-                            'attempt_id', a.attempt_id,
-                            'assessment_id', a.assessment_id,
-                            'status', a.status,
-                            'started_at', a.started_at,
-                            'submitted_at', a.submitted_at,
-                            'total_marks', a.total_marks,
-                            'correct_answers', a.correct_answers,
-                            'incorrect_answers', a.incorrect_answers,
-                            'unanswered_answers', a.unanswered_answers,
-                            'answered_answers', a.answered_answers,
-                            'percentage', a.percentage,
-                            'aptitude_score', a.aptitude_score,
-                            'technical_score', a.technical_score,
-                            'time_spent_minutes', a.time_spent_minutes,
-                            'is_qualified', a.is_qualified,
-                            'section_results', a.section_results
-                        )
-                        ORDER BY a.started_at DESC
-                    ) FILTER (WHERE a.attempt_id IS NOT NULL),
-                    '[]'::JSONB
-                ) AS exam_details
+                a.aptitude_score,
+                a.technical_score,
+                a.percentage AS overall_percentage,
+
+                a.time_spent_minutes,
+                a.is_qualified,
+
+                -- Exam result
+                CASE
+                    WHEN a.attempt_id IS NULL THEN 'Not Attempted'
+                    WHEN a.is_qualified = true THEN 'Pass'
+                    ELSE 'Fail'
+                END AS result,
+
+                a.section_results,
+                a.started_at,
+                a.submitted_at
 
             FROM tbl_internship_students s
 
-            LEFT JOIN tbl_internship_assessment_attempts a
-                ON s.student_id = a.student_id
+            LEFT JOIN LATERAL (
+                SELECT *
+                FROM tbl_internship_assessment_attempts
+                WHERE student_id = s.student_id
+                ORDER BY started_at DESC, attempt_id DESC
+                LIMIT 1
+            ) a ON true
 
-            WHERE LOWER(TRIM(s.college_name)) = LOWER(TRIM($1))
-
-            GROUP BY s.student_id
+            WHERE LOWER(TRIM(s.college_name)) =
+                  LOWER(TRIM($1))
 
             ORDER BY s.full_name ASC
         `;
@@ -114,18 +138,34 @@ exports.getCollegeStudents = async (req, res, next) => {
 
         if (result.rows.length === 0) {
             return res.status(404).json({
+                statusCode: 404,
                 success: false,
                 message: "No students found for this college"
             });
         }
 
-        const students = result.rows.map(student => ({
+        const students = result.rows.map((student, index) => ({
             ...student,
-            total_attempts: Number(student.total_attempts)
+            sno: index + 1,
+
+            total_marks: student.total_marks === null
+                ? null : Number(student.total_marks),
+
+            aptitude_score: student.aptitude_score === null
+                ? null : Number(student.aptitude_score),
+
+            technical_score: student.technical_score === null
+                ? null : Number(student.technical_score),
+
+            overall_percentage: student.overall_percentage === null
+                ? null : Number(student.overall_percentage),
+
+            family_annual_income: student.family_annual_income === null
+                ? null : Number(student.family_annual_income)
         }));
 
-        res.status(200).json({
-            statuscode:200,
+        return res.status(200).json({
+            statusCode: 200,
             success: true,
             message: "College students and exam details fetched successfully",
             data: {
@@ -136,9 +176,6 @@ exports.getCollegeStudents = async (req, res, next) => {
         });
 
     } catch (error) {
-        return res.status(500).json({
-      statusCode: 500,
-      message: "Internal Server Error",
-    });
+        next(error);
     }
 };
