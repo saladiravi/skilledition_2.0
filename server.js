@@ -20,7 +20,7 @@ const sanitizeInput = require('./middleware/sanitizeInput');
 const pool = require("./config/db");
 const internshipAssessmentRouter = require("./routes/internshipAssessmentRoutes");
 const internshipStudentRouter = require("./routes/internshipStudentRoutes");
-const admininterns=require("./routes/admininternsroutes");
+const adminInterRouter = require("./routes/admininternsroutes");
 
 
 const app = express();
@@ -72,6 +72,7 @@ app.use("/internship-students", internshipStudentRouter);
 app.use('/chat', chatRoutes);
 app.use('/notification', notification);
 app.use('/dashboard', dashboard);
+app.use("/internship-admin", adminInterRouter)
 
 
 

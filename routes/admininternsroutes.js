@@ -1,11 +1,10 @@
 const express = require("express");
-const router = express.Router();
+const { getDashboard, getCollegeStudents } = require("../controller/admininternscontroller");
+const adminInterRouter = express.Router();
 
-const internshipadmin = require("../controller/admininternscontroller");
-
-router.get("/dashboard", internshipadmin.getDashboard);
-router.get(
+adminInterRouter.get("/dashboard", getDashboard);
+adminInterRouter.get(
     "/college-students",
-    internshipadmin.getCollegeStudents
+    getCollegeStudents
 );
-module.exports = router;
+module.exports = adminInterRouter;
