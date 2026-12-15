@@ -25,6 +25,7 @@ exports.getDashboard = async (req, res, next) => {
         const collegesResult = await pool.query(collegesQuery);
 
         res.status(200).json({
+            statuscode:200,
             success: true,
             message: "Internship exam dashboard fetched successfully",
             data: {
@@ -38,7 +39,10 @@ exports.getDashboard = async (req, res, next) => {
         });
 
     } catch (error) {
-        next(error);
+         return res.status(500).json({
+      statusCode: 500,
+      message: "Internal Server Error",
+    });
     }
 };
 
@@ -49,6 +53,7 @@ exports.getCollegeStudents = async (req, res, next) => {
 
         if (!college_name) {
             return res.status(400).json({
+                statusCode:400,
                 success: false,
                 message: "College name is required"
             });
@@ -120,6 +125,7 @@ exports.getCollegeStudents = async (req, res, next) => {
         }));
 
         res.status(200).json({
+            statuscode:200,
             success: true,
             message: "College students and exam details fetched successfully",
             data: {
@@ -130,6 +136,9 @@ exports.getCollegeStudents = async (req, res, next) => {
         });
 
     } catch (error) {
-        next(error);
+        return res.status(500).json({
+      statusCode: 500,
+      message: "Internal Server Error",
+    });
     }
 };
