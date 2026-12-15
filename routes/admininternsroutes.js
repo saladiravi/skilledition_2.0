@@ -3,7 +3,7 @@ const { getDashboard, getCollegeStudents } = require("../controller/admininterns
 const adminInterRouter = express.Router();
 
 adminInterRouter.get("/dashboard", getDashboard);
-adminInterRouter.get(
+adminInterRouter.post(
     "/college-students",
     getCollegeStudents
 );
