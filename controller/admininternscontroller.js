@@ -49,7 +49,7 @@ exports.getDashboard = async (req, res, next) => {
 
 exports.getCollegeStudents = async (req, res, next) => {
     try {
-        const { college_name } = req.query;
+        const { college_name } = req.body;
 
         if (!college_name) {
             return res.status(400).json({
