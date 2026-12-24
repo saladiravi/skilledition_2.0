@@ -25,7 +25,7 @@ exports.getDashboard = async (req, res, next) => {
         const collegesResult = await pool.query(collegesQuery);
 
         res.status(200).json({
-            statuscode:200,
+            statuscode: 200,
             success: true,
             message: "Internship exam dashboard fetched successfully",
             data: {
@@ -39,10 +39,10 @@ exports.getDashboard = async (req, res, next) => {
         });
 
     } catch (error) {
-         return res.status(500).json({
-      statusCode: 500,
-      message: "Internal Server Error",
-    });
+        return res.status(500).json({
+            statusCode: 500,
+            message: "Internal Server Error",
+        });
     }
 };
 
@@ -110,7 +110,8 @@ exports.getCollegeStudents = async (req, res, next) => {
                 -- Exam result
                 CASE
                     WHEN a.attempt_id IS NULL THEN 'Not Attempted'
-                    WHEN a.is_qualified = true THEN 'Pass'
+                    WHEN a.is_qualified = true  AND a.status = 'SUBMITTED' THEN 'Pass'
+                    WHEN a.is_qualified = false  AND a.status = 'IN_PROGRESS' THEN 'Not Submitted'
                     ELSE 'Fail'
                 END AS result,
 

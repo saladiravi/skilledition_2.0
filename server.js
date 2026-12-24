@@ -22,6 +22,9 @@ const internshipAssessmentRouter = require("./routes/internshipAssessmentRoutes"
 const internshipStudentRouter = require("./routes/internshipStudentRoutes");
 const adminInterRouter = require("./routes/admininternsroutes");
 
+const uploadRouter = require("./routes/uploadRoutes");
+const partnersRouter = require("./routes/partnersRoutes");
+
 
 const app = express();
 
@@ -73,7 +76,8 @@ app.use('/chat', chatRoutes);
 app.use('/notification', notification);
 app.use('/dashboard', dashboard);
 app.use("/internship-admin", adminInterRouter)
-
+app.use("/partners", partnersRouter);
+app.use("/uploads", uploadRouter);
 
 
 app.listen(3000, async () => {
