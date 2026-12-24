@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { getFileUrl } = require("./uploadController");
 
 exports.getPartners = async (req, res) => {
   try {
@@ -36,7 +37,12 @@ exports.getPartners = async (req, res) => {
       pool.query(partnersQuery),
     ]);
 
-    const partners = partnersResult.rows;
+    const partners = await Promise.all(
+      partnersResult.rows.map(async (partner) => ({
+        ...partner,
+        partner_logo: await getFileUrl(partner.partner_logo),
+      }))
+    );
 
     const hiringPartners = partners.filter(
       (partner) => partner.partner_type === "HIRING_PARTNER"

@@ -1,7 +1,20 @@
 const crypto = require("crypto");
-const { PutObjectCommand } = require("@aws-sdk/client-s3");
+const { PutObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const s3 = require("../config/aws");
+
+exports.getFileUrl = async (filePath) => {
+  if (!filePath) return null;
+
+  const command = new GetObjectCommand({
+    Bucket: process.env.AWS_BUCKET_NAME,
+    Key: filePath,
+  });
+
+  return await getSignedUrl(s3, command, {
+    expiresIn: 3600,
+  });
+};
 
 exports.generateUploadUrl = async (req, res) => {
   try {
